@@ -8,7 +8,7 @@
     CH_UP: 33, CH_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19,
     PLAYPAUSE: 10252, INFO: 457, FF: 417, RW: 412, STOP: 413 };
 
-  var APPVER = '1.9.9';
+  var APPVER = '1.10.0';
   var $ = function (id) { return document.getElementById(id); };
   // Platform: webos (LG TV) · desktop (Windows/Electron) · web (tarayıcı)
   var PLATFORM = window.BORA && window.BORA.platform ? window.BORA.platform
@@ -947,6 +947,7 @@
         { name: 'OpenSubtitles kullanıcı adı / şifre', right: settings.osUser || 'İsteğe bağlı', sub: 'Girerseniz günlük indirme hakkı artar', act: function () { askText('OpenSubtitles kullanıcı adı', settings.osUser, function (u) { askText('OpenSubtitles şifresi', '', function (pw) { settings.osUser = u; settings.osPass = pw; settings.osToken = ''; save('settings', settings); osLogin().then(function () { toast(settings.osToken ? 'Giriş başarılı' : 'Giriş yapılamadı'); VIEW.items = items(); VIEW.render(); }); }, true); }); return true; } },
         { name: 'SubDL API anahtarı', right: settings.subdlKey ? '••••' + settings.subdlKey.slice(-4) : 'Girilmedi', sub: 'Türkçe arşivi geniş ikinci altyazı sitesi (subdl.com → panel → API)', act: function () { askText('SubDL API anahtarı', settings.subdlKey, function (v) { settings.subdlKey = v; save('settings', settings); VIEW.items = items(); VIEW.render(); }); return true; } },
         { name: 'Otomatik altyazı', right: settings.autoSub === 'off' ? 'Kapalı' : 'Açık', sub: 'Gömülü Türkçe altyazı yoksa sitelerden kendisi indirir', act: function () { settings.autoSub = settings.autoSub === 'off' ? 'on' : 'off'; } },
+        { name: 'Bellek göstergesi', right: settings.memMon === 'on' ? 'Açık' : 'Kapalı', sub: 'Ekranın altında TV\'nin boş belleğini ve Bora\'nın kullandığını gösterir', act: function () { settings.memMon = settings.memMon === 'on' ? 'off' : 'on'; memMonitor(settings.memMon === 'on'); } },
         { name: 'Varsayılan altyazı dili', right: (LANGS.find(function (l) { return l[0] === (settings.subLang || 'tr'); }) || [0, ''])[1], act: function () { var li = LANGS.findIndex(function (l) { return l[0] === (settings.subLang || 'tr'); }); settings.subLang = LANGS[(li + 1) % LANGS.length][0]; } },
         { name: 'İzleme geçmişini temizle', act: function () { history = []; recentCh = []; save('history', history); save('recentCh', recentCh); toast('Geçmiş temizlendi'); } },
         { name: 'Yedekleme', right: bkGet() && bkGet().id ? 'Açık' : 'Kapalı', sub: 'Uygulama silinirse ayarları kod + PIN ile geri getirin', act: function () { openView(backupView()); return true; } },
@@ -1777,6 +1778,74 @@
       if (onEach) player.lunaSub = b; // aboneliği canlı tut
     });
   }
+  // =================== BELLEK GÖSTERGESİ ===================
+  // TV'nin boş belleğini (izin verirse) ve uygulamanın kendi kullandığı belleği altta gösterir.
+  var memSrc = null, memTimer = null, memMin = null;
+  var MEM_APIS = [
+    ['luna://com.webos.service.memorymanager/getMemoryStatus', {}],
+    ['luna://com.webos.memorymanager/getCurrentMemState', {}],
+    ['luna://com.webos.service.memorymanager/getCurrentMemState', {}]
+  ];
+  function memFind(o, d) { // yanıtın içinden boş bellek (MB) ve durum seviyesini bul
+    var r = { free: null, total: null, level: null };
+    (function walk(x, dd) {
+      if (!x || typeof x !== 'object' || dd > 5) return;
+      Object.keys(x).forEach(function (k) {
+        var v = x[k], kl = k.toLowerCase();
+        if (typeof v === 'number') {
+          if (r.free == null && /^(available|freememory|free|memfree|availablememory)$/.test(kl)) r.free = v;
+          if (r.total == null && /^(total|totalmemory|memtotal)$/.test(kl)) r.total = v;
+        } else if (typeof v === 'string' && r.level == null && /level|state/.test(kl)) r.level = v;
+        else walk(v, dd + 1);
+      });
+    })(o, 0);
+    // KB geldiyse MB'a çevir
+    if (r.free != null && r.free > 200000) { r.free = r.free / 1024; if (r.total) r.total = r.total / 1024; }
+    return r;
+  }
+  function memQuery() {
+    if (!IS_TV) return Promise.resolve(null);
+    var list = memSrc ? [memSrc] : MEM_APIS.slice(), i = 0;
+    function next() {
+      if (i >= list.length) return Promise.resolve(null);
+      var a = list[i++];
+      return Promise.race([luna(a[0], a[1]), new Promise(function (r) { setTimeout(function () { r({}); }, 1500); })]).then(function (j) {
+        if (j && j.returnValue !== false) { var m = memFind(j); if (m.free != null || m.level) { memSrc = a; return m; } }
+        return next();
+      });
+    }
+    return next();
+  }
+  function memLevelTr(l) { l = String(l || '').toLowerCase(); return /crit/.test(l) ? 'kritik' : /low|warn/.test(l) ? 'düşük' : /normal/.test(l) ? 'normal' : l; }
+  function memTick() {
+    memQuery().then(function (m) {
+      var el = $('memmon'); if (!el) return;
+      var parts = [];
+      if (m && m.free != null) {
+        if (memMin == null || m.free < memMin) memMin = m.free;
+        var gb = function (x) { return x >= 1024 ? (x / 1024).toFixed(2).replace('.', ',') + ' GB' : Math.round(x) + ' MB'; };
+        parts.push('<b class="' + (m.free < 250 ? 'bad' : m.free < 500 ? 'warn' : 'ok') + '">TV boş: ' + gb(m.free) + '</b>' + (m.total ? ' / ' + gb(m.total) : ''));
+        parts.push('en düşük ' + gb(memMin));
+      } else parts.push('TV boş bellek: TV bu bilgiyi vermiyor');
+      if (m && m.level) parts.push('durum: <b class="' + (/crit|low/.test(m.level) ? 'bad' : 'ok') + '">' + esc(memLevelTr(m.level)) + '</b>');
+      var pm = window.performance && performance.memory;
+      if (pm && pm.usedJSHeapSize) parts.push('Bora: ' + Math.round(pm.usedJSHeapSize / 1048576) + ' MB');
+      if (player.active && video.buffered && video.buffered.length) {
+        var bb = 0; for (var q = 0; q < video.buffered.length; q++) bb += video.buffered.end(q) - video.buffered.start(q);
+        parts.push('video tamponu: ' + Math.round(bb) + ' sn');
+      }
+      el.innerHTML = '🧠 ' + parts.join(' · ');
+    });
+  }
+  function memMonitor(on) {
+    var el = $('memmon');
+    if (!el) { el = document.createElement('div'); el.id = 'memmon'; document.body.appendChild(el); }
+    clearInterval(memTimer); memTimer = null;
+    el.classList.toggle('hidden', !on);
+    if (on) { memTick(); memTimer = setInterval(memTick, 3000); }
+  }
+  setTimeout(function () { memMonitor(settings.memMon === 'on'); }, 500);
+
   // Gelen olay verisinin içinde altyazı parçası bilgisini her düzeyde arar
   function findSubTracks(o, d) {
     if (!o || typeof o !== 'object' || d > 6) return null;

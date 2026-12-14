@@ -273,3 +273,7 @@ html.wide .tile { flex: 1; width: auto; }
 .row.focus .lg { background: rgba(23,13,5,0.85); color: #fff; }
 .pk-more { font-size: 20px; color: var(--muted); text-align: center; padding: 6px; }
 .pk-h { font-size: 20px; color: var(--muted); margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+#memmon { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 30; padding: 8px 20px; border-radius: 14px;
+  background: rgba(8,10,24,0.78); color: #cbd2e6; font-size: 20px; white-space: nowrap; pointer-events: none; }
+#memmon b.ok { color: #34d399; } #memmon b.warn { color: #fbbf24; } #memmon b.bad { color: #f87171; }
