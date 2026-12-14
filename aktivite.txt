@@ -1,0 +1,1 @@
+    mResumedActivity: ActivityRecord{2421d4f u0 com.bora.iptvplayer/.MainActivity t9}
