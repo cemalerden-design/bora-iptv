@@ -8,7 +8,7 @@
     CH_UP: 33, CH_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19,
     PLAYPAUSE: 10252, INFO: 457, FF: 417, RW: 412, STOP: 413 };
 
-  var APPVER = '1.10.0';
+  var APPVER = '1.10.1';
   var $ = function (id) { return document.getElementById(id); };
   // Platform: webos (LG TV) · desktop (Windows/Electron) · web (tarayıcı)
   var PLATFORM = window.BORA && window.BORA.platform ? window.BORA.platform
@@ -1803,11 +1803,27 @@
     if (r.free != null && r.free > 200000) { r.free = r.free / 1024; if (r.total) r.total = r.total / 1024; }
     return r;
   }
+  // Linux çekirdeğinin bellek dosyası: bazı TV'lerde uygulamalar okuyabiliyor
+  function memProc() {
+    return new Promise(function (res) {
+      try {
+        var x = new XMLHttpRequest(); x.open('GET', 'file:///proc/meminfo', true); x.timeout = 1500;
+        x.onload = function () {
+          var t = x.responseText || '', g = function (k) { var m = t.match(new RegExp('^' + k + ':\\s+(\\d+)', 'm')); return m ? +m[1] / 1024 : null; };
+          var free = g('MemAvailable'); if (free == null && g('MemFree') != null) free = g('MemFree') + (g('Cached') || 0);
+          res(free != null ? { free: free, total: g('MemTotal'), level: null } : null);
+        };
+        x.onerror = x.ontimeout = function () { res(null); };
+        x.send();
+      } catch (e) { res(null); }
+    });
+  }
   function memQuery() {
     if (!IS_TV) return Promise.resolve(null);
+    if (memSrc === 'proc') return memProc();
     var list = memSrc ? [memSrc] : MEM_APIS.slice(), i = 0;
     function next() {
-      if (i >= list.length) return Promise.resolve(null);
+      if (i >= list.length) return memProc().then(function (m) { if (m) memSrc = 'proc'; return m; });
       var a = list[i++];
       return Promise.race([luna(a[0], a[1]), new Promise(function (r) { setTimeout(function () { r({}); }, 1500); })]).then(function (j) {
         if (j && j.returnValue !== false) { var m = memFind(j); if (m.free != null || m.level) { memSrc = a; return m; } }
