@@ -8,7 +8,7 @@
     CH_UP: 33, CH_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19,
     PLAYPAUSE: 10252, INFO: 457, FF: 417, RW: 412, STOP: 413 };
 
-  var APPVER = '1.10.1';
+  var APPVER = '1.10.2';
   var $ = function (id) { return document.getElementById(id); };
   // Platform: webos (LG TV) · desktop (Windows/Electron) · web (tarayıcı)
   var PLATFORM = window.BORA && window.BORA.platform ? window.BORA.platform
@@ -1842,10 +1842,10 @@
         var gb = function (x) { return x >= 1024 ? (x / 1024).toFixed(2).replace('.', ',') + ' GB' : Math.round(x) + ' MB'; };
         parts.push('<b class="' + (m.free < 250 ? 'bad' : m.free < 500 ? 'warn' : 'ok') + '">TV boş: ' + gb(m.free) + '</b>' + (m.total ? ' / ' + gb(m.total) : ''));
         parts.push('en düşük ' + gb(memMin));
-      } else parts.push('TV boş bellek: TV bu bilgiyi vermiyor');
+      }
       if (m && m.level) parts.push('durum: <b class="' + (/crit|low/.test(m.level) ? 'bad' : 'ok') + '">' + esc(memLevelTr(m.level)) + '</b>');
       var pm = window.performance && performance.memory;
-      if (pm && pm.usedJSHeapSize) parts.push('Bora: ' + Math.round(pm.usedJSHeapSize / 1048576) + ' MB');
+      if (pm && pm.usedJSHeapSize) parts.push('Bora belleği: ' + Math.round(pm.usedJSHeapSize / 1048576) + ' MB');
       if (player.active && video.buffered && video.buffered.length) {
         var bb = 0; for (var q = 0; q < video.buffered.length; q++) bb += video.buffered.end(q) - video.buffered.start(q);
         parts.push('video tamponu: ' + Math.round(bb) + ' sn');
