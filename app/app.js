@@ -8,7 +8,7 @@
     CH_UP: 33, CH_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19,
     PLAYPAUSE: 10252, INFO: 457, FF: 417, RW: 412, STOP: 413 };
 
-  var APPVER = '1.9.7';
+  var APPVER = '1.9.8';
   var $ = function (id) { return document.getElementById(id); };
   // Platform: webos (LG TV) · desktop (Windows/Electron) · web (tarayıcı)
   var PLATFORM = window.BORA && window.BORA.platform ? window.BORA.platform
@@ -332,23 +332,41 @@
   function loadM3U() {
     loading(true);
     return fetch(acc.url).then(function (r) { if (!r.ok) throw new Error('Liste indirilemedi (HTTP ' + r.status + ')'); return r.text(); })
-      .then(function (t) { parseM3U(t); loading(false); })
+      .then(function (t) { parseM3U(t); D.at = Date.now(); loading(false); })
       .catch(function (e) { fail(e); throw e; });
   }
 
   // ---------------- Veri yükleme (tek sefer, sonra önbellekten) ----------------
+  function agoText(t) { var m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'az önce' : m < 60 ? m + ' dk önce' : m < 1440 ? Math.round(m / 60) + ' saat önce' : Math.round(m / 1440) + ' gün önce'; }
+  function listsStale() {
+    var u = settings.listUpd || '24';
+    if (!D.at || u === 'manual' || u === 'start') return false;
+    return Date.now() - D.at > (+u) * 3600000;
+  }
+  function refreshLists(manual) {
+    D = { live: null, liveCats: null, vod: null, vodCats: null, ser: null, serCats: null }; cache = {}; epgCache = {};
+    if (manual) toast('Listeler güncelleniyor…', 20000);
+    var jobs = isM3U() ? [loadLive()] : [loadLive(), loadVod(), loadSeries()];
+    return Promise.all(jobs).then(function () {
+      D.at = Date.now();
+      if (manual) toast('Güncellendi · ' + (D.live || []).length.toLocaleString('tr-TR') + ' kanal, ' + (D.vod || []).length.toLocaleString('tr-TR') + ' film, ' + (D.ser || []).length.toLocaleString('tr-TR') + ' dizi', 5000);
+    }).catch(function (e) { if (manual) toast('Güncellenemedi: ' + (e && e.message || 'sunucu yanıt vermedi'), 5000); });
+  }
+  function staleCheck() { if (listsStale()) { D = { live: null, liveCats: null, vod: null, vodCats: null, ser: null, serCats: null }; cache = {}; } }
   function loadLive() {
+    staleCheck();
     if (D.live) return Promise.resolve();
     if (isM3U()) return loadM3U();
     loading(true);
     return Promise.all([api({ action: 'get_live_categories' }), api({ action: 'get_live_streams' })]).then(function (r) {
-      D.liveCats = r[0] || []; D.live = (r[1] || []).map(function (s, i) {
+      D.at = D.at || Date.now(); D.liveCats = r[0] || []; D.live = (r[1] || []).map(function (s, i) {
         return { name: s.name, stream_id: s.stream_id, cat: String(s.category_id), icon: s.stream_icon, num: s.num || i + 1, epg: s.epg_channel_id, archive: s.tv_archive };
       });
       loading(false);
     }).catch(function (e) { fail(e); throw e; });
   }
   function loadVod() {
+    staleCheck();
     if (D.vod) return Promise.resolve();
     if (isM3U()) return loadM3U();
     loading(true);
@@ -361,6 +379,7 @@
     }).catch(function (e) { fail(e); throw e; });
   }
   function loadSeries() {
+    staleCheck();
     if (D.ser) return Promise.resolve();
     if (isM3U()) return loadM3U();
     loading(true);
@@ -918,6 +937,8 @@
   function settingsView() {
     function items() {
       return [
+        { name: '⟳ Listeyi şimdi güncelle', right: D.at ? 'Son: ' + agoText(D.at) : '', sub: 'Kanal, film ve dizi listelerini sunucudan yeniden indirir', act: function () { refreshLists(true).then(function () { if (VIEW && VIEW.title === 'Ayarlar') { VIEW.items = items(); VIEW.render(); } }); return true; } },
+        { name: 'Liste otomatik güncelleme', right: ({ start: 'Her açılışta', '6': '6 saatte bir', '24': 'Günde bir', manual: 'Elle' })[settings.listUpd || '24'], sub: 'TV uzun süre açık kalsa da liste güncel kalsın', act: function () { var o = ['start', '6', '24', 'manual'], i = o.indexOf(settings.listUpd || '24'); settings.listUpd = o[(i + 1) % o.length]; } },
         { name: 'Canlı yayın formatı', right: settings.format.toUpperCase(), sub: 'M3U8 genelde daha kararlı', act: function () { settings.format = settings.format === 'm3u8' ? 'ts' : 'm3u8'; } },
         IS_ANDROID ? { name: 'Film ve dizi oynatıcı', right: settings.vodPlayer === 'web' ? 'Uygulama içi' : 'ExoPlayer (önerilen)', sub: 'ExoPlayer: donanım kod çözücü, gömülü altyazı ve ses parçaları', act: function () { settings.vodPlayer = settings.vodPlayer === 'web' ? 'exo' : 'web'; } } : null,
         { name: 'TS oynatma motoru', right: settings.tsEngine === 'native' ? 'TV oynatıcısı' : 'mpegts.js', sub: 'TS seçiliyken kullanılan oynatıcı', act: function () { settings.tsEngine = settings.tsEngine === 'native' ? 'mpegts' : 'native'; } },
@@ -929,7 +950,6 @@
         { name: 'SubDL API anahtarı', right: settings.subdlKey ? '••••' + settings.subdlKey.slice(-4) : 'Girilmedi', sub: 'Türkçe arşivi geniş ikinci altyazı sitesi (subdl.com → panel → API)', act: function () { askText('SubDL API anahtarı', settings.subdlKey, function (v) { settings.subdlKey = v; save('settings', settings); VIEW.items = items(); VIEW.render(); }); return true; } },
         { name: 'Otomatik altyazı', right: settings.autoSub === 'off' ? 'Kapalı' : 'Açık', sub: 'Gömülü Türkçe altyazı yoksa sitelerden kendisi indirir', act: function () { settings.autoSub = settings.autoSub === 'off' ? 'on' : 'off'; } },
         { name: 'Varsayılan altyazı dili', right: (LANGS.find(function (l) { return l[0] === (settings.subLang || 'tr'); }) || [0, ''])[1], act: function () { var li = LANGS.findIndex(function (l) { return l[0] === (settings.subLang || 'tr'); }); settings.subLang = LANGS[(li + 1) % LANGS.length][0]; } },
-        { name: 'Listeleri yenile', sub: 'Kanal, film ve dizi listelerini sunucudan tekrar çeker', act: function () { D = { live: null, liveCats: null, vod: null, vodCats: null, ser: null, serCats: null }; cache = {}; epgCache = {}; toast('Listeler yenilenecek'); } },
         { name: 'İzleme geçmişini temizle', act: function () { history = []; recentCh = []; save('history', history); save('recentCh', recentCh); toast('Geçmiş temizlendi'); } },
         { name: 'Yedekleme', right: bkGet() && bkGet().id ? 'Açık' : 'Kapalı', sub: 'Uygulama silinirse ayarları kod + PIN ile geri getirin', act: function () { openView(backupView()); return true; } },
         { name: 'Hesaplar', right: acc ? acc.name : '', sub: 'Hesap ekle, değiştir, düzenle veya sil', act: function () { openView(accountsView()); return true; } }
@@ -1103,12 +1123,13 @@
     destroyTs();
     video.removeAttribute('src');
     while (video.firstChild) video.removeChild(video.firstChild);
+    try { video.load(); } catch (e) {} // eski yayının belleğini TV'ye geri ver
     // Canlı TS: LG oynatıcısı sonsuz akışı "dosya" sanıp bitiriyor → mpegts.js motoruyla oynat
     if (player.live && (/\.ts(\?|$)/i.test(playUrl) || (isM3U() && !/\.(m3u8|mp4|mkv)(\?|$)/i.test(playUrl))) && window.mpegts && mpegts.isSupported() && settings.tsEngine !== 'native') {
       player.ts = mpegts.createPlayer({ type: 'mpegts', isLive: true, url: playUrl }, {
         enableWorker: false, enableStashBuffer: true, stashInitialSize: 1024 * 1024, lazyLoad: false,
         liveBufferLatencyChasing: false, autoCleanupSourceBuffer: true,
-        autoCleanupMaxBackwardDuration: 60, autoCleanupMinBackwardDuration: 30
+        autoCleanupMaxBackwardDuration: 12, autoCleanupMinBackwardDuration: 6
       });
       player.ts.on(mpegts.Events.ERROR, function (type, detail) {
         if (player.active) reconnect('TS akışı koptu, yeniden bağlanılıyor…', 'ts ' + (detail || type));
@@ -1121,7 +1142,7 @@
     }
     // M3U8: oynatıcı kendisi desteklemiyorsa (Windows/Chrome) hls.js ile oynat
     if (/\.m3u8/i.test(playUrl) && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && Hls.isSupported()) {
-      player.hls = new Hls({ maxBufferLength: 30, backBufferLength: 30, liveSyncDurationCount: 3, enableWorker: true, startPosition: resumeAt || -1 });
+      player.hls = new Hls({ maxBufferLength: 30, maxBufferSize: 60 * 1000 * 1000, backBufferLength: 10, liveSyncDurationCount: 3, enableWorker: true, startPosition: resumeAt || -1 });
       player.hls.on(Hls.Events.ERROR, function (ev, d) {
         if (!d.fatal || !player.active) return;
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { try { player.hls.recoverMediaError(); return; } catch (e) {} }
@@ -1202,7 +1223,11 @@
     }, 4000);
   });
   video.addEventListener('waiting', function () { if (player.active) setStatus('Arabelleğe alınıyor…'); });
-  video.addEventListener('playing', function () { setStatus(''); player.retries = 0; });
+  video.addEventListener('playing', function () {
+    setStatus(''); player.retries = 0;
+    // Yeniden bağlanırken açık kalan bilgi çubuğunu yayın gelince kapat
+    if (!$('osd').classList.contains('hidden')) { clearTimeout(player.osdTimer); player.osdTimer = setTimeout(hideOsd, 3000); }
+  });
   video.addEventListener('ended', function () {
     if (player.active && player.live) setTimeout(function () {
       if (player.active && (video.ended || video.paused)) reconnect('Yayın kesildi, yeniden bağlanılıyor…', 'bitti');
