@@ -8,7 +8,7 @@
     CH_UP: 33, CH_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19,
     PLAYPAUSE: 10252, INFO: 457, FF: 417, RW: 412, STOP: 413 };
 
-  var APPVER = '1.9.8';
+  var APPVER = '1.9.9';
   var $ = function (id) { return document.getElementById(id); };
   // Platform: webos (LG TV) · desktop (Windows/Electron) · web (tarayıcı)
   var PLATFORM = window.BORA && window.BORA.platform ? window.BORA.platform
@@ -937,8 +937,6 @@
   function settingsView() {
     function items() {
       return [
-        { name: '⟳ Listeyi şimdi güncelle', right: D.at ? 'Son: ' + agoText(D.at) : '', sub: 'Kanal, film ve dizi listelerini sunucudan yeniden indirir', act: function () { refreshLists(true).then(function () { if (VIEW && VIEW.title === 'Ayarlar') { VIEW.items = items(); VIEW.render(); } }); return true; } },
-        { name: 'Liste otomatik güncelleme', right: ({ start: 'Her açılışta', '6': '6 saatte bir', '24': 'Günde bir', manual: 'Elle' })[settings.listUpd || '24'], sub: 'TV uzun süre açık kalsa da liste güncel kalsın', act: function () { var o = ['start', '6', '24', 'manual'], i = o.indexOf(settings.listUpd || '24'); settings.listUpd = o[(i + 1) % o.length]; } },
         { name: 'Canlı yayın formatı', right: settings.format.toUpperCase(), sub: 'M3U8 genelde daha kararlı', act: function () { settings.format = settings.format === 'm3u8' ? 'ts' : 'm3u8'; } },
         IS_ANDROID ? { name: 'Film ve dizi oynatıcı', right: settings.vodPlayer === 'web' ? 'Uygulama içi' : 'ExoPlayer (önerilen)', sub: 'ExoPlayer: donanım kod çözücü, gömülü altyazı ve ses parçaları', act: function () { settings.vodPlayer = settings.vodPlayer === 'web' ? 'exo' : 'web'; } } : null,
         { name: 'TS oynatma motoru', right: settings.tsEngine === 'native' ? 'TV oynatıcısı' : 'mpegts.js', sub: 'TS seçiliyken kullanılan oynatıcı', act: function () { settings.tsEngine = settings.tsEngine === 'native' ? 'mpegts' : 'native'; } },
@@ -1046,13 +1044,17 @@
         return { name: (a.id === acc.id ? '✓  ' : '') + a.name, a: a,
           sub: a.type === 'm3u' ? 'M3U · ' + shortHost(a.url) : 'Xtream · ' + a.user + ' @ ' + shortHost(a.server),
           right: a.id === acc.id ? 'Açık' : '' };
-      }).concat([{ name: '＋  Yeni hesap ekle', add: true }]);
+      }).concat([{ name: '＋  Yeni hesap ekle', add: true },
+        { name: '⟳  Listeyi şimdi güncelle', upd: true, right: D.at ? 'Son: ' + agoText(D.at) : '', sub: 'Açık hesabın kanal, film ve dizi listelerini yeniden indirir' },
+        { name: 'Liste otomatik güncelleme', auto: true, right: ({ start: 'Her açılışta', '6': '6 saatte bir', '24': 'Günde bir', manual: 'Elle' })[settings.listUpd || '24'], sub: 'TV uzun süre açık kalsa da liste güncel kalsın' }]);
     }
     var lv = listView('Hesaplar', items(), function (it) {
       if (it.add) return openLogin();
+      if (it.upd) return refreshLists(true).then(function () { if (VIEW === lv) { lv.items = items(); lv.render(); } });
+      if (it.auto) { var o = ['start', '6', '24', 'manual'], oi = o.indexOf(settings.listUpd || '24'); settings.listUpd = o[(oi + 1) % o.length]; save('settings', settings); lv.items = items(); lv.render(); return; }
       if (it.a.id === acc.id) return toast('Bu hesap zaten açık · Kırmızı tuş: düzenle / sil', 2500);
       switchAccount(it.a.id);
-    }, { head: '<div class="about">Hesaplar <span class="dim">OK: geçiş yap · Kırmızı: düzenle / sil</span></div>',
+    }, { head: '<div class="about">Hesaplar <span class="dim">OK: geçiş yap · Kırmızı: düzenle / sil</span></div>', keep: true,
       onRed: function (it, v) {
         if (!it.a) return;
         openPicker(it.a.name, [
