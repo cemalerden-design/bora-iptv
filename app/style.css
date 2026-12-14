@@ -277,3 +277,9 @@ html.wide .tile { flex: 1; width: auto; }
 #memmon { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 30; padding: 8px 20px; border-radius: 14px;
   background: rgba(8,10,24,0.78); color: #cbd2e6; font-size: 20px; white-space: nowrap; pointer-events: none; }
 #memmon b.ok { color: #34d399; } #memmon b.warn { color: #fbbf24; } #memmon b.bad { color: #f87171; }
+
+.poster .pt.ps { font-size: 18px; opacity: .7; margin-top: 0; }
+
+.grp-h { writing-mode: vertical-rl; transform: rotate(180deg); align-self: flex-start; height: 225px; display: flex; align-items: center; justify-content: center;
+  font-size: 22px; font-weight: 700; letter-spacing: .08em; color: #ff9a62; text-transform: uppercase; padding: 0 2px; }
+.grp-h.sep { margin-left: 26px; border-right: 2px solid rgba(255,255,255,.12); padding-right: 14px; }

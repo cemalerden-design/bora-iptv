@@ -8,7 +8,7 @@
     CH_UP: 33, CH_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, PLAY: 415, PAUSE: 19,
     PLAYPAUSE: 10252, INFO: 457, FF: 417, RW: 412, STOP: 413 };
 
-  var APPVER = '1.10.2';
+  var APPVER = '1.10.3';
   var $ = function (id) { return document.getElementById(id); };
   // Platform: webos (LG TV) · desktop (Windows/Electron) · web (tarayıcı)
   var PLATFORM = window.BORA && window.BORA.platform ? window.BORA.platform
@@ -419,7 +419,22 @@
     function rows() {
       var r = [tiles];
       if (recentCh.length) r.push(recentCh.slice(0, 8).map(function (c) { return { name: c.name, icon: c.icon, ch: c, go: function () { playRecent(c); } }; }));
-      if (history.length) r.push(history.slice(0, 8).map(function (h) { return { name: h.title, icon: h.icon, h: h, go: function () { playVod(h.title, base() + h.path, h.key, h.icon); } }; }));
+      function hItem(h, name, sub) { return { name: name, sub: sub, icon: h.icon, h: h, go: function () { playVod(h.title, base() + h.path, h.key, h.icon, h.type); } }; }
+      var films = history.filter(function (h) { return h.type !== 'series' && String(h.key).indexOf('ep_') !== 0; }).slice(0, 12).map(function (h) { return hItem(h, h.title); });
+      // Dizilerde her diziden yalnızca en son izlenen bölüm
+      var seen = {}, sers = [];
+      history.forEach(function (h) {
+        if (!(h.type === 'series' || String(h.key).indexOf('ep_') === 0)) return;
+        var t = String(h.title), cut = t.indexOf(' · '), sn = cut > 0 ? t.slice(0, cut) : t, ep = cut > 0 ? t.slice(cut + 3) : '';
+        if (seen[sn] || sers.length >= 12) return; seen[sn] = 1;
+        sers.push(hItem(h, sn, ep));
+      });
+      // Filmler ve diziler aynı satırda, yan yana iki grup
+      var nf = sers.length ? Math.max(5, 10 - sers.length) : 10, ns = 10 - Math.min(films.length, nf);
+      films = films.slice(0, nf); sers = sers.slice(0, Math.max(ns, 5));
+      films.forEach(function (x) { x.grp = 'Filmler'; }); sers.forEach(function (x) { x.grp = 'Diziler'; });
+      var both = films.concat(sers);
+      if (both.length) { both.label = 'İzlemeye devam et'; both.groups = true; r.push(both); }
       return r;
     }
     v.render = function () {
@@ -430,9 +445,12 @@
         return '<div data-r="0" data-c="' + i + '" class="tile' + (v.row === 0 && v.col === i ? ' focus' : '') + '"><span class="ti">' + t.ico + '</span><span>' + t.name + '</span></div>';
       }).join('') + '</div>';
       for (var r = 1; r < R.length; r++) {
-        var lbl = R[r][0].ch ? labels[1] : labels[2];
-        h += '<div class="shelf"><div class="shelf-t">' + lbl + '</div><div class="shelf-r">' + R[r].map(function (it, i) {
+        var lbl = R[r].label || (R[r][0].ch ? labels[1] : labels[2]);
+        h += '<div class="shelf"><div class="shelf-t">' + lbl + '</div><div class="shelf-r">' + R[r].map(function (it, i, arr) {
           var f = v.row === r && v.col === i ? ' focus' : '';
+          var gh = arr.groups && (i === 0 || arr[i - 1].grp !== it.grp) ? '<div class="grp-h' + (i ? ' sep' : '') + '">' + it.grp + '</div>' : '';
+          if (gh) return gh + (function () { var p0 = it.h.dur ? Math.min(100, it.h.pos / it.h.dur * 100) : 0;
+            return '<div data-r="' + r + '" data-c="' + i + '" class="poster sm' + f + '"><div class="pimg">' + img(it.icon) + '</div><div class="bar"><i style="width:' + p0 + '%"></i></div><div class="pt">' + esc(it.name) + '</div>' + (it.sub ? '<div class="pt ps">' + esc(it.sub) + '</div>' : '') + '</div>'; })();
           if (it.ch) return '<div data-r="' + r + '" data-c="' + i + '" class="chip' + f + '"><span class="logo">' + img(it.icon) + '</span><span class="nm">' + esc(it.name) + '</span></div>';
           var p = it.h.dur ? Math.min(100, it.h.pos / it.h.dur * 100) : 0;
           return '<div data-r="' + r + '" data-c="' + i + '" class="poster sm' + f + '"><div class="pimg">' + img(it.icon) + '</div><div class="bar"><i style="width:' + p + '%"></i></div><div class="pt">' + esc(it.name) + '</div></div>';
@@ -463,7 +481,9 @@
   }
   // Ana ekrandaki satırlardan kaldırma (kırmızı tuş)
   function homeRemoveMenu(it, v) {
-    var isCh = !!it.ch, label = isCh ? 'Son izlenen kanallar' : 'İzlemeye devam et';
+    var isCh = !!it.ch, isSer = !isCh && (it.h.type === 'series' || String(it.h.key).indexOf('ep_') === 0);
+    var label = isCh ? 'Son izlenen kanallar' : isSer ? 'İzlemeye devam et: Diziler' : 'İzlemeye devam et: Filmler';
+    var ofType = function (h) { var s = h.type === 'series' || String(h.key).indexOf('ep_') === 0; return s === isSer; };
     openPicker(it.name, [
       { name: 'Listeden kaldır', act: function () {
         if (isCh) { recentCh = recentCh.filter(function (c) { return c.stream_id !== it.ch.stream_id; }); save('recentCh', recentCh); }
@@ -472,7 +492,7 @@
       } },
       { name: '"' + label + '" listesini tamamen temizle', act: function () {
         if (isCh) { recentCh = []; save('recentCh', recentCh); }
-        else { history.forEach(function (h) { lsRemove('pos_' + h.key); }); history = []; save('history', history); }
+        else { history.filter(ofType).forEach(function (h) { lsRemove('pos_' + h.key); }); history = history.filter(function (h) { return !ofType(h); }); save('history', history); }
         toast('Liste temizlendi'); v.row = 0; v.col = 0; v.render();
       } }
     ]);
@@ -661,7 +681,7 @@
         var pr = it.h && it.h.dur ? '<div class="bar"><i style="width:' + Math.min(100, it.h.pos / it.h.dur * 100) + '%"></i></div>' : '';
         h += '<div data-i="' + i + '" class="poster' + f + '"><div class="pimg">' + (it.icon ? img(it.icon) : '<span class="noimg">' + esc(it.name.slice(0, 1)) + '</span>') +
           (it.rating ? '<span class="rate">' + it.rating.toFixed(1) + '</span>' : '') + (vfav[favKey(it)] ? '<span class="pfav">★</span>' : '') + '</div>' + pr +
-          '<div class="pt">' + esc(it.name) + '</div></div>';
+          '<div class="pt">' + esc(it.name) + '</div>' + (it.sub ? '<div class="pt ps">' + esc(it.sub) + '</div>' : '') + '</div>';
       }
       $('g-grid').innerHTML = h || '<div class="empty">Bu kategoride içerik yok</div>';
       var cur = L[v.gi];
